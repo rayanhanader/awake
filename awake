@@ -1,0 +1,78 @@
+#!/bin/bash
+# awake: keeps a Mac awake, even with the lid closed.
+#   awake on      turns sleep off and runs caffeinate in the background
+#   awake off     brings normal sleep back
+#   awake status  says where things are
+
+STATE_DIR="${AWAKE_STATE_DIR:-$HOME/.local/state/awake}"
+PID_FILE="$STATE_DIR/caffeinate.pid"
+
+caffeinate_pid() {
+  local pid
+  pid=$(cat "$PID_FILE" 2>/dev/null) || return 1
+  [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -q caffeinate || return 1
+  echo "$pid"
+}
+
+sleep_disabled() {
+  [ "$(pmset -g | awk '/SleepDisabled/ {print $2}')" = "1" ]
+}
+
+warn_if_on_battery() {
+  if pmset -g batt | grep -q "Battery Power"; then
+    echo "⚠️  On battery: plug the Mac in before you close the lid."
+  fi
+}
+
+warn_other_caffeinate() {
+  local others
+  others=$(pgrep -f 'caffeinate -dimsu$' | tr '\n' ' ')
+  if [ -n "${others// /}" ]; then
+    echo "⚠️  Another caffeinate -dimsu is still running (PID ${others% }). Stop it with Ctrl+C in its terminal."
+  fi
+}
+
+cmd_on() {
+  sudo pmset -a disablesleep 1 || { echo "❌ pmset failed: nothing was turned on." >&2; return 1; }
+  if ! caffeinate_pid >/dev/null; then
+    mkdir -p "$STATE_DIR"
+    nohup caffeinate -dimsu >/dev/null 2>&1 &
+    echo $! > "$PID_FILE"
+  fi
+  echo "☀️  awake ON: the Mac stays awake, even with the lid closed."
+  warn_if_on_battery
+}
+
+cmd_off() {
+  sudo pmset -a disablesleep 0 || { echo "❌ pmset failed: the Mac stays awake." >&2; return 1; }
+  local pid
+  if pid=$(caffeinate_pid); then
+    kill "$pid" 2>/dev/null
+  fi
+  rm -f "$PID_FILE"
+  echo "🌙 awake OFF: normal sleep is back."
+  warn_other_caffeinate
+}
+
+cmd_status() {
+  local pid=""
+  pid=$(caffeinate_pid)
+  if sleep_disabled && [ -n "$pid" ]; then
+    echo "☀️  awake ON (caffeinate PID $pid)"
+    warn_if_on_battery
+  elif sleep_disabled; then
+    echo "🟠 awake PARTIAL: sleep is off, but caffeinate has stopped. Run \"awake on\" or \"awake off\"."
+    warn_if_on_battery
+  elif [ -n "$pid" ]; then
+    echo "🟠 awake PARTIAL: caffeinate runs, but the Mac still sleeps when the lid closes. Run \"awake on\"."
+  else
+    echo "🌙 awake OFF"
+  fi
+}
+
+case "${1:-status}" in
+  on)     cmd_on ;;
+  off)    cmd_off ;;
+  status) cmd_status ;;
+  *)      echo "Usage: awake on | off | status" >&2; exit 2 ;;
+esac
