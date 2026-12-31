@@ -3,7 +3,10 @@
 #   awake on      turns sleep off and runs caffeinate in the background
 #   awake off     brings normal sleep back
 #   awake status  says where things are
+#   awake update  installs the latest version; it also does it by itself, once a day at most
 
+VERSION=1.1.0
+SOURCE="https://github.com/rayanhanader/awake/releases/latest/download/awake"
 STATE_DIR="${AWAKE_STATE_DIR:-$HOME/.local/state/awake}"
 PID_FILE="$STATE_DIR/caffeinate.pid"
 
@@ -70,9 +73,39 @@ cmd_status() {
   fi
 }
 
+# Never replaces the script unless the new one is awake, more recent, and complete.
+cmd_update() {
+  local new version
+  new=$(mktemp "$SELF.XXXXXX") || return 1
+  if curl -fsSL -m 30 "$SOURCE" -o "$new" 2>/dev/null \
+    && head -2 "$new" | grep -q '^# awake: ' && bash -n "$new" 2>/dev/null \
+    && version=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$new") && [ -n "$version" ]; then
+    if [ "$version" = "$VERSION" ] || [ "$(printf '%s\n' "$version" "$VERSION" | sort -V | tail -1)" = "$VERSION" ]; then
+      rm -f "$new"; echo "awake $VERSION is up to date."
+    else
+      chmod 755 "$new" && mv -f "$new" "$SELF" && echo "awake $version is installed."
+    fi
+  else
+    rm -f "$new"; echo "Could not get the latest version. Nothing changed." >&2; return 1
+  fi
+}
+
+# In the background, once a day at most. Not in a copy of the repository, nor through a link.
+update_sometimes() {
+  [ -z "${AWAKE_NO_UPDATE:-}" ] && [ -f "$SELF" ] && [ ! -L "$SELF" ] && [ -w "$SELF" ] && [ ! -e "$(dirname "$SELF")/.git" ] || return 0
+  [ -z "$(find "$STATE_DIR/update" -mtime -1 2>/dev/null)" ] || return 0
+  mkdir -p "$STATE_DIR" && touch "$STATE_DIR/update" || return 0
+  cmd_update </dev/null >/dev/null 2>&1 &
+}
+
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+[ "${1:-}" = update ] || update_sometimes
+
 case "${1:-status}" in
   on)     cmd_on ;;
   off)    cmd_off ;;
   status) cmd_status ;;
-  *)      echo "Usage: awake on | off | status" >&2; exit 2 ;;
+  update) cmd_update ;;
+  version | --version) echo "awake $VERSION" ;;
+  *)      echo "Usage: awake on | off | status | update | version" >&2; exit 2 ;;
 esac

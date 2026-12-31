@@ -19,8 +19,15 @@ cat > "$dir/bin/caffeinate" <<'S'
 #!/bin/bash
 sleep 60 & trap 'kill $!; exit' TERM; wait
 S
+cat > "$dir/bin/curl" <<'S'
+#!/bin/bash
+echo called >> "$FAKE/curl"
+[ -e "$FAKE/release" ] || exit 22
+while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$FAKE/release" "$2"; shift; done
+S
 chmod +x "$dir"/bin/*; export PATH="$dir/bin:$PATH"
-awake="$(cd "$(dirname "$0")" && pwd)/awake"; failed=0
+source="$(cd "$(dirname "$0")" && pwd)/awake"; failed=0
+mkdir "$dir/installed"; awake="$dir/installed/awake"; cp "$source" "$awake"; export AWAKE_NO_UPDATE=1
 trap '"$awake" off >/dev/null; rm -rf "$dir"' EXIT
 expect() { local out; out=$("${@:2}" 2>&1); case "$out" in *"$1"*) echo "ok    $1";; *) echo "FAIL  wanted: $1 / got: $out"; failed=1;; esac; }
 
@@ -36,4 +43,21 @@ expect "normal sleep is back" "$awake" off
 expect "awake OFF" "$awake" status
 touch "$dir/refuse"; expect "nothing was turned on" "$awake" on; rm "$dir/refuse"
 expect "Usage" "$awake" nonsense
+
+release() { sed "s/^VERSION=.*/VERSION=$1/" "$source" > "$dir/release"; }
+same() { cmp -s "$awake" "$source"; }
+check() { if "${@:2}"; then echo "ok    $1"; else echo "FAIL  $1"; failed=1; fi; }
+expect "Could not" "$awake" update
+release 0.0.1; expect "up to date" "$awake" update; check "an older version is not installed" same
+echo "<html>not found</html>" > "$dir/release"; expect "Could not" "$awake" update; check "something else is not installed" same
+release 99.0.0; echo 'if' >> "$dir/release"; expect "Could not" "$awake" update; check "a broken version is not installed" same
+release 99.0.0; expect "99.0.0" "$awake" update; expect "awake 99.0.0" "$awake" version; expect "awake OFF" "$awake" status
+check "nothing is left behind" [ "$(ls "$dir/installed")" = awake ]
+
+cp "$source" "$awake"; rm "$dir/curl"; "$awake" >/dev/null; sleep 0.5; check "no update when turned off" [ ! -e "$dir/curl" ]
+unset AWAKE_NO_UPDATE
+"$awake" >/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3; same || break; done; expect "awake 99.0.0" "$awake" version
+"$awake" >/dev/null; "$awake" >/dev/null; sleep 0.5; check "once a day" [ "$(wc -l < "$dir/curl")" -eq 1 ]
+mkdir "$dir/installed/.git"; cp "$source" "$awake"; rm -rf "$AWAKE_STATE_DIR/update" "$dir/curl"; "$awake" >/dev/null; sleep 0.5; check "never in a copy of the repository" [ ! -e "$dir/curl" ]
+export AWAKE_NO_UPDATE=1
 exit $failed

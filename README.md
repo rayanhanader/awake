@@ -14,13 +14,17 @@ macOS has `caffeinate`, but a MacBook still sleeps when you close it. `awake` al
 
 ```bash
 mkdir -p ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/rayanhanader/awake/main/awake -o ~/.local/bin/awake
+curl -fsSL https://github.com/rayanhanader/awake/releases/latest/download/awake -o ~/.local/bin/awake
 chmod +x ~/.local/bin/awake
 ```
 
 `command not found`? Run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`, then open a new terminal.
 
 It is one short bash script, with nothing to install around it: [read it](awake) first.
+
+## Updates
+
+Nothing to do: once a day at most, when you use it, `awake` looks for a new version in the background and installs it. `awake update` does it now. To decide yourself, put `export AWAKE_NO_UPDATE=1` in your `~/.zshrc`.
 
 ## Good to know
 
@@ -29,8 +33,8 @@ It is one short bash script, with nothing to install around it: [read it](awake)
 - **It asks for your password**, because changing this setting (`pmset disablesleep`) needs an administrator.
 - **Remember `awake off`.** Until then, the Mac does not sleep by itself, even on battery.
 
-## Test
+## Contribute
 
-`./test.sh` uses stand-ins for the system commands, and never touches the sleep settings of your Mac.
+`./test.sh` uses stand-ins for the system commands, and never touches the sleep settings of your Mac. To release, change `VERSION` in `awake`, then push a tag such as `v1.1.0`.
 
 [MIT](LICENSE)
